@@ -1,0 +1,1994 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Aushow</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- FontAwesome Icons -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" />
+    <!-- Google Fonts -->
+    <link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@500;700;900&family=Noto+Sans+SC:wght@300;400;500;700&display=swap" rel="stylesheet" />
+    <!-- Three.js & OrbitControls -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+
+    <style>
+        body {
+            font-family: 'Noto Sans SC', -apple-system, BlinkMacSystemFont, sans-serif;
+            background-color: #020617;
+            color: #f8fafc;
+            overflow: hidden;
+            user-select: none;
+        }
+        .font-tech {
+            font-family: 'Orbitron', 'Noto Sans SC', sans-serif;
+        }
+        /* 自定义滚动条 */
+        ::-webkit-scrollbar {
+            width: 5px;
+            height: 5px;
+        }
+        ::-webkit-scrollbar-track {
+            background: rgba(15, 23, 42, 0.5);
+        }
+        ::-webkit-scrollbar-thumb {
+            background: rgba(56, 189, 248, 0.45);
+            border-radius: 9999px;
+        }
+        /* 玻璃拟态面板 */
+        .glass-panel {
+            background: rgba(10, 17, 34, 0.78);
+            backdrop-filter: blur(16px);
+            -webkit-backdrop-filter: blur(16px);
+            border: 1px solid rgba(56, 189, 248, 0.24);
+            box-shadow: 0 12px 40px rgba(0, 0, 0, 0.65), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+        }
+        .glass-btn {
+            background: rgba(30, 41, 59, 0.72);
+            border: 1px solid rgba(56, 189, 248, 0.28);
+            transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+        }
+        .glass-btn:hover:not(:disabled) {
+            background: rgba(56, 189, 248, 0.2);
+            border-color: rgba(56, 189, 248, 0.8);
+            box-shadow: 0 0 16px rgba(56, 189, 248, 0.35);
+            transform: translateY(-1px);
+        }
+        .glass-btn:disabled {
+            opacity: 0.42;
+            cursor: not-allowed;
+        }
+        .glass-btn.active {
+            background: linear-gradient(135deg, rgba(14, 165, 233, 0.42), rgba(99, 102, 241, 0.35));
+            border-color: #38bdf8;
+            box-shadow: 0 0 20px rgba(56, 189, 248, 0.55);
+            color: #ffffff;
+        }
+        .neon-title {
+            text-shadow: 0 0 12px rgba(56, 189, 248, 0.7), 0 0 28px rgba(56, 189, 248, 0.35);
+        }
+        #webgl-container {
+            position: absolute;
+            inset: 0;
+            width: 100%;
+            height: 100%;
+            z-index: 1;
+        }
+        .panel-transition {
+            transition: transform 0.32s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.28s ease;
+        }
+        input[type="color"] {
+            -webkit-appearance: none;
+            appearance: none;
+            border: none;
+            cursor: pointer;
+            background: transparent;
+        }
+        input[type="color"]::-webkit-color-swatch-wrapper {
+            padding: 0;
+        }
+        input[type="color"]::-webkit-color-swatch {
+            border: 1px solid rgba(255, 255, 255, 0.35);
+            border-radius: 6px;
+        }
+    </style>
+</head>
+<body class="relative w-screen h-screen overflow-hidden">
+
+    <!-- 3D 场景容器 -->
+    <div id="webgl-container"></div>
+
+    <!-- 顶部状态与标题栏 -->
+    <header id="top-hud" class="absolute top-3 left-3 right-3 z-20 flex flex-wrap items-center justify-between gap-2 pointer-events-none panel-transition">
+        <div class="glass-panel px-4 py-2.5 rounded-2xl pointer-events-auto flex items-center gap-3">
+            <div class="w-9 h-9 rounded-xl bg-sky-500/20 border border-sky-400/60 flex items-center justify-center text-sky-300 shadow-inner">
+                <i class="fa-solid fa-satellite-dish text-base animate-pulse"></i>
+            </div>
+            <div>
+                <h1 class="font-tech text-sm sm:text-base font-black tracking-wider text-transparent bg-clip-text bg-gradient-to-r from-cyan-300 via-sky-400 to-indigo-400 neon-title">
+                    Aushow
+                </h1>
+                <p class="text-[11px] text-sky-200/65 tracking-wide">
+                    手绘编队 · 像素重构 · 光影调色
+                </p>
+            </div>
+        </div>
+
+        <!-- 实时遥测与面板总开关 -->
+        <div class="flex items-center gap-2 pointer-events-auto">
+            <div class="glass-panel px-3.5 py-2 rounded-2xl hidden lg:flex items-center gap-4 text-xs font-mono">
+                <div class="flex items-center gap-1.5">
+                    <span id="status-dot" class="w-2 h-2 rounded-full bg-amber-400"></span>
+                    <span class="text-slate-400">状态:</span>
+                    <span id="hud-phase" class="text-amber-300 font-semibold">地面待命</span>
+                </div>
+                <div class="flex items-center gap-1.5">
+                    <span class="text-slate-400">阵型:</span>
+                    <span id="hud-formation" class="text-purple-300 font-semibold">🎄 圣诞树</span>
+                </div>
+                <div class="flex items-center gap-1.5">
+                    <span class="text-slate-400">升空:</span>
+                    <span id="hud-airborne" class="text-cyan-300 font-semibold">0%</span>
+                </div>
+                <div class="flex items-center gap-1.5">
+                    <span class="text-slate-400">机群:</span>
+                    <span id="hud-count" class="text-sky-300 font-semibold">900架</span>
+                </div>
+                <div class="flex items-center gap-1.5">
+                    <span class="text-slate-400">FPS:</span>
+                    <span id="hud-fps" class="text-emerald-400 font-semibold">60</span>
+                </div>
+            </div>
+
+            <!-- 一键隐藏/显示全部界面（沉浸模式） -->
+            <button id="immersive-toggle-btn" onclick="toggleImmersiveMode()"
+                    class="glass-btn px-3.5 py-2.5 rounded-2xl text-xs font-medium text-cyan-200 flex items-center gap-2"
+                    title="隐藏/显示全部操作面板">
+                <i id="immersive-icon" class="fa-solid fa-eye-slash"></i>
+                <span class="hidden sm:inline" id="immersive-label">沉浸观演</span>
+            </button>
+        </div>
+    </header>
+
+    <!-- 沉浸模式下的悬浮唤起按钮 -->
+    <button id="restore-hud-btn" onclick="toggleImmersiveMode()"
+            class="hidden fixed top-4 right-4 z-30 glass-panel px-4 py-2.5 rounded-2xl text-xs font-medium text-cyan-300 border border-sky-400/50 hover:bg-sky-500/20 transition-all flex items-center gap-2 shadow-xl">
+        <i class="fa-solid fa-sliders"></i>
+        <span>呼出控制台</span>
+    </button>
+
+    <!-- 左侧控制台（支持折叠隐藏） -->
+    <div id="left-dock" class="absolute top-20 left-3 bottom-24 z-20 flex items-start pointer-events-none panel-transition">
+        <aside id="left-sidebar" class="glass-panel w-80 max-w-[calc(100vw-3.5rem)] h-full rounded-2xl pointer-events-auto flex flex-col overflow-hidden panel-transition">
+            <!-- 面板头部 -->
+            <div class="px-4 py-3 border-b border-slate-700/60 flex items-center justify-between shrink-0">
+                <div class="flex items-center gap-2 text-xs font-bold text-cyan-300 tracking-wider">
+                    <i class="fa-solid fa-layer-group"></i>
+                    <span>编队图案 · 手绘图像 · 灯光色彩</span>
+                </div>
+                <button onclick="toggleLeftPanel()" class="text-slate-400 hover:text-cyan-300 p-1 rounded-lg transition" title="折叠左侧面板">
+                    <i class="fa-solid fa-chevron-left"></i>
+                </button>
+            </div>
+
+            <!-- 可滚动内容区 -->
+            <div class="p-3.5 overflow-y-auto space-y-4 flex-1">
+
+                <!-- 1. 起飞 / 集结 / 返航 波次控制 -->
+                <section class="bg-slate-900/55 border border-slate-800/90 rounded-xl p-3 space-y-2.5">
+                    <div class="flex items-center justify-between">
+                        <span class="text-xs font-semibold text-sky-300 flex items-center gap-1.5">
+                            <i class="fa-solid fa-jet-fighter-up"></i> 起飞与调度控制
+                        </span>
+                        <span id="flight-mode-badge" class="text-[10px] px-2 py-0.5 rounded-full bg-sky-500/15 text-sky-300 border border-sky-500/30">
+                            螺旋盘旋
+                        </span>
+                    </div>
+
+                    <div class="grid grid-cols-3 gap-1.5">
+                        <button onclick="triggerTakeoff('staggered')" class="glass-btn py-2 px-1.5 rounded-xl text-[11px] font-medium text-emerald-300 flex flex-col items-center gap-1">
+                            <i class="fa-solid fa-arrow-up-from-bracket text-sm"></i>
+                            <span>错落起飞</span>
+                        </button>
+                        <button onclick="triggerTakeoff('wave')" class="glass-btn py-2 px-1.5 rounded-xl text-[11px] font-medium text-cyan-300 flex flex-col items-center gap-1">
+                            <i class="fa-solid fa-water text-sm"></i>
+                            <span>波次升空</span>
+                        </button>
+                        <button onclick="triggerLanding()" class="glass-btn py-2 px-1.5 rounded-xl text-[11px] font-medium text-amber-300 flex flex-col items-center gap-1">
+                            <i class="fa-solid fa-plane-arrival text-sm"></i>
+                            <span>返航降落</span>
+                        </button>
+                    </div>
+
+                    <!-- 爬升轨迹风格选择 -->
+                    <div class="flex items-center justify-between pt-1 gap-1.5">
+                        <span class="text-[11px] text-slate-400 shrink-0">升空轨迹:</span>
+                        <div class="grid grid-cols-2 gap-1.5 flex-1">
+                            <button id="traj-spiral" onclick="setTrajectoryStyle('spiral')" class="glass-btn active py-1 px-2 rounded-lg text-[11px]">
+                                螺旋盘旋
+                            </button>
+                            <button id="traj-rocket" onclick="setTrajectoryStyle('rocket')" class="glass-btn py-1 px-2 rounded-lg text-[11px]">
+                                加速跃升
+                            </button>
+                        </div>
+                    </div>
+                </section>
+
+                <!-- 2. 预设图案 & 圣诞树 -->
+                <section class="space-y-2">
+                    <div class="text-xs font-semibold text-sky-300 flex items-center gap-1.5">
+                        <i class="fa-solid fa-shapes"></i> 编队预设图案
+                    </div>
+                    <div class="grid grid-cols-2 gap-1.5">
+                        <button onclick="selectPresetFormation('tree')" class="glass-btn active preset-btn py-2 px-2.5 rounded-xl text-xs flex items-center gap-2" data-preset="tree">
+                            <i class="fa-solid fa-tree text-emerald-400"></i>
+                            <span>圣诞小树</span>
+                        </button>
+                        <button onclick="selectPresetFormation('heart')" class="glass-btn preset-btn py-2 px-2.5 rounded-xl text-xs flex items-center gap-2" data-preset="heart">
+                            <i class="fa-solid fa-heart text-rose-400"></i>
+                            <span>爱心矩阵</span>
+                        </button>
+                        <button onclick="selectPresetFormation('star')" class="glass-btn preset-btn py-2 px-2.5 rounded-xl text-xs flex items-center gap-2" data-preset="star">
+                            <i class="fa-solid fa-star text-amber-300"></i>
+                            <span>金银碌碌<span>
+                        </button>
+                        <button onclick="selectPresetFormation('sphere')" class="glass-btn preset-btn py-2 px-2.5 rounded-xl text-xs flex items-center gap-2" data-preset="sphere">
+                            <i class="fa-solid fa-earth-asia text-sky-400"></i>
+                            <span>星云球体</span>
+                        </button>
+                        <button onclick="selectPresetFormation('spiral')" class="glass-btn preset-btn py-2 px-2.5 rounded-xl text-xs flex items-center gap-2" data-preset="spiral">
+                            <i class="fa-solid fa-dna text-purple-400"></i>
+                            <span>双螺旋塔</span>
+                        </button>
+                        <button onclick="selectPresetFormation('cube')" class="glass-btn preset-btn py-2 px-2.5 rounded-xl text-xs flex items-center gap-2" data-preset="cube">
+                            <i class="fa-solid fa-cube text-indigo-400"></i>
+                            <span>量子魔方</span>
+                        </button>
+                    </div>
+                </section>
+
+                <!-- 3. 自由手绘图案、导入图片与文字编队 -->
+                <section class="bg-slate-900/55 border border-slate-800/90 rounded-xl p-3 space-y-2.5">
+                    <div class="flex items-center justify-between">
+                        <span class="text-xs font-semibold text-sky-300 flex items-center gap-1.5">
+                            <i class="fa-solid fa-pen-nib text-purple-400"></i> 自由手绘与图像编队
+                        </span>
+                        <span id="draw-status-badge" class="hidden text-[10px] px-2 py-0.5 rounded-full bg-purple-500/20 text-purple-300 border border-purple-400/40">
+                            自由手绘中
+                        </span>
+                    </div>
+
+                    <!-- 自由手绘入口与快捷重绘 -->
+                    <div class="flex gap-1.5">
+                        <button id="open-draw-btn" onclick="openDrawModal(false)" class="glass-btn flex-1 py-2 px-2.5 rounded-xl text-xs text-purple-200 font-medium flex items-center justify-center gap-1.5 border-purple-400/40">
+                            <i class="fa-solid fa-pen-nib text-purple-400"></i>
+                            <span id="draw-btn-label">自由手绘图案</span>
+                        </button>
+                        <button id="reapply-draw-btn" onclick="reapplyDrawnFormation()" disabled
+                                class="glass-btn py-2 px-2.5 rounded-xl text-xs text-cyan-300 flex items-center justify-center"
+                                title="重新集结当前手绘图案">
+                            <i class="fa-solid fa-rotate-right"></i>
+                        </button>
+                    </div>
+
+                    <!-- 手绘色彩保留开关（当处于手绘编队或有手绘数据时生效） -->
+                    <div id="draw-options-box" class="hidden bg-slate-950/80 border border-slate-800/90 rounded-xl p-2 space-y-1.5">
+                        <div class="flex items-center justify-between text-[11px] text-slate-300">
+                            <span id="draw-summary-text">已记录 0 笔画 · 0 采样点</span>
+                            <button onclick="openDrawModal(true)" class="text-purple-300 hover:text-purple-200 underline text-[10px]">
+                                新建画布
+                            </button>
+                        </div>
+                        <label class="flex items-center justify-between text-[11px] text-slate-300 pt-1 border-t border-slate-800/70 cursor-pointer">
+                            <span>保留手绘笔触色彩</span>
+                            <input id="preserve-draw-color" type="checkbox" checked onchange="onPreserveDrawColorChange(this.checked)" class="accent-purple-400 w-3.5 h-3.5 cursor-pointer" />
+                        </label>
+                    </div>
+
+                    <!-- 上传图片按钮 -->
+                    <label class="glass-btn w-full py-2 px-3 rounded-xl text-xs text-cyan-200 font-medium flex items-center justify-center gap-2 cursor-pointer border-dashed border-sky-400/50">
+                        <i class="fa-solid fa-cloud-arrow-up text-sky-400"></i>
+                        <span>导入本地图片生成阵型</span>
+                        <input id="image-upload-input" type="file" accept="image/*" class="hidden" onchange="handleImageUpload(event)" />
+                    </label>
+
+                    <!-- 图片预览与色彩开关 -->
+                    <div id="image-preview-box" class="hidden bg-slate-950/80 border border-slate-800 rounded-xl p-2 space-y-2">
+                        <div class="flex items-center gap-2.5">
+                            <img id="uploaded-img-preview" src="" alt="图片预览" class="w-12 h-12 rounded-lg object-cover border border-slate-700 shrink-0" />
+                            <div class="min-w-0 flex-1">
+                                <div id="uploaded-img-name" class="text-[11px] text-slate-200 truncate font-medium">已导入图片</div>
+                                <div class="text-[10px] text-slate-400">已提取像素轮廓与色值</div>
+                            </div>
+                            <button onclick="reapplyUploadedImage()" class="glass-btn px-2 py-1 rounded-lg text-[11px] text-cyan-300 shrink-0" title="重新应用">
+                                <i class="fa-solid fa-rotate-right"></i>
+                            </button>
+                        </div>
+                        <label class="flex items-center justify-between text-[11px] text-slate-300 pt-1 border-t border-slate-800/80 cursor-pointer">
+                            <span>保留原图像素色彩</span>
+                            <input id="preserve-image-color" type="checkbox" checked onchange="onPreserveImageColorChange(this.checked)" class="accent-sky-400 w-3.5 h-3.5 cursor-pointer" />
+                        </label>
+                    </div>
+
+                    <!-- 自定义文字生成 -->
+                    <div class="flex gap-1.5 pt-0.5">
+                        <input id="custom-text-input" type="text" maxlength="8" placeholder="输入文字 (如: 平安夜)..."
+                               onkeydown="if(event.key==='Enter') applyTextFormation()"
+                               class="flex-1 min-w-0 bg-slate-950/90 border border-slate-700 focus:border-sky-400 rounded-xl px-2.5 py-1.5 text-xs text-white outline-none placeholder:text-slate-600" />
+                        <button onclick="applyTextFormation()" class="glass-btn px-3 py-1.5 rounded-xl text-xs font-medium text-cyan-300 shrink-0">
+                            生成
+                        </button>
+                    </div>
+                </section>
+
+                <!-- 4. 颜色自定义与灯光特效 -->
+                <section class="bg-slate-900/55 border border-slate-800/90 rounded-xl p-3 space-y-2.5">
+                    <div class="text-xs font-semibold text-sky-300 flex items-center gap-1.5">
+                        <i class="fa-solid fa-palette"></i> LED 灯光与颜色自定义
+                    </div>
+
+                    <!-- 灯光模式 -->
+                    <div class="grid grid-cols-2 gap-1.5">
+                        <button onclick="setLightMode('customGradient')" class="glass-btn active light-mode-btn py-1.5 px-2 rounded-xl text-[11px] flex items-center gap-1.5" data-mode="customGradient">
+                            <i class="fa-solid fa-wand-magic-sparkles text-cyan-300"></i>
+                            <span>双色渐变</span>
+                        </button>
+                        <button onclick="setLightMode('rainbow')" class="glass-btn light-mode-btn py-1.5 px-2 rounded-xl text-[11px] flex items-center gap-1.5" data-mode="rainbow">
+                            <i class="fa-solid fa-rainbow text-pink-400"></i>
+                            <span>彩虹波浪</span>
+                        </button>
+                        <button onclick="setLightMode('pulse')" class="glass-btn light-mode-btn py-1.5 px-2 rounded-xl text-[11px] flex items-center gap-1.5" data-mode="pulse">
+                            <i class="fa-solid fa-bolt text-amber-300"></i>
+                            <span>呼吸脉冲</span>
+                        </button>
+                        <button onclick="setLightMode('cyber')" class="glass-btn light-mode-btn py-1.5 px-2 rounded-xl text-[11px] flex items-center gap-1.5" data-mode="cyber">
+                            <i class="fa-solid fa-microchip text-indigo-400"></i>
+                            <span>赛博霓虹</span>
+                        </button>
+                    </div>
+
+                    <!-- 主色 & 副色自定义 -->
+                    <div class="grid grid-cols-2 gap-2 pt-1">
+                        <div class="bg-slate-950/80 border border-slate-800 rounded-xl p-2 flex items-center justify-between">
+                            <span class="text-[11px] text-slate-300">主灯光色</span>
+                            <input id="primary-color-picker" type="color" value="#22d3ee" class="w-7 h-6" oninput="updateCustomColors()" />
+                        </div>
+                        <div class="bg-slate-950/80 border border-slate-800 rounded-xl p-2 flex items-center justify-between">
+                            <span class="text-[11px] text-slate-300">副灯光色</span>
+                            <input id="secondary-color-picker" type="color" value="#f59e0b" class="w-7 h-6" oninput="updateCustomColors()" />
+                        </div>
+                    </div>
+
+                    <!-- 快捷配色方案 -->
+                    <div class="flex items-center justify-between gap-1.5 pt-0.5">
+                        <span class="text-[10px] text-slate-400">快捷色卡:</span>
+                        <div class="flex items-center gap-1.5">
+                            <button onclick="applyColorScheme('#22d3ee', '#f59e0b', 'customGradient')" class="w-5 h-5 rounded-full border border-white/30" style="background: linear-gradient(135deg,#22d3ee,#f59e0b)" title="极光鎏金"></button>
+                            <button onclick="applyColorScheme('#22c55e', '#ef4444', 'customGradient')" class="w-5 h-5 rounded-full border border-white/30" style="background: linear-gradient(135deg,#22c55e,#ef4444)" title="圣诞红绿"></button>
+                            <button onclick="applyColorScheme('#f472b6', '#a855f7', 'customGradient')" class="w-5 h-5 rounded-full border border-white/30" style="background: linear-gradient(135deg,#f472b6,#a855f7)" title="樱花粉紫"></button>
+                            <button onclick="applyColorScheme('#ffffff', '#38bdf8', 'pulse')" class="w-5 h-5 rounded-full border border-white/30" style="background: linear-gradient(135deg,#ffffff,#38bdf8)" title="冰晶白蓝"></button>
+                        </div>
+                    </div>
+                </section>
+            </div>
+        </aside>
+
+        <!-- 左侧面板折叠后的悬浮展开按钮 -->
+        <button id="expand-left-btn" onclick="toggleLeftPanel()"
+                class="hidden glass-panel p-3 rounded-2xl pointer-events-auto text-cyan-300 hover:text-white hover:border-sky-400 transition shadow-lg ml-1"
+                title="展开编队与灯光面板">
+            <i class="fa-solid fa-chevron-right text-sm"></i>
+        </button>
+    </div>
+
+    <!-- 底部控制栏（支持折叠隐藏） -->
+    <div id="bottom-dock" class="absolute bottom-3 left-3 right-3 z-20 flex flex-col items-center pointer-events-none panel-transition">
+        <!-- 折叠后的底部小胶囊 -->
+        <button id="expand-bottom-btn" onclick="toggleBottomPanel()"
+                class="hidden glass-panel px-4 py-2 rounded-full pointer-events-auto text-xs text-cyan-300 hover:text-white flex items-center gap-2 shadow-lg">
+            <i class="fa-solid fa-chevron-up"></i>
+            <span>展开飞行与视角控制</span>
+        </button>
+
+        <footer id="bottom-bar" class="glass-panel px-4 sm:px-6 py-2.5 rounded-2xl pointer-events-auto flex flex-wrap items-center justify-center gap-4 sm:gap-6 max-w-full panel-transition">
+            <!-- 暂停/继续 & 集结重塑 -->
+            <div class="flex items-center gap-2">
+                <button id="play-pause-btn" onclick="togglePause()" class="glass-btn w-9 h-9 rounded-xl text-cyan-300 flex items-center justify-center text-xs" title="暂停/继续">
+                    <i class="fa-solid fa-pause"></i>
+                </button>
+                <button onclick="regroupToFormation()" class="glass-btn px-3 h-9 rounded-xl text-xs text-emerald-300 font-medium flex items-center gap-1.5" title="立即集结到当前图案">
+                    <i class="fa-solid fa-crosshairs"></i>
+                    <span>集结图案</span>
+                </button>
+            </div>
+
+            <!-- 无人机数量调节 -->
+            <div class="flex flex-col gap-1 min-w-[115px]">
+                <div class="flex justify-between text-[11px] font-mono">
+                    <span class="text-slate-400">无人机数量</span>
+                    <span id="slider-count-label" class="text-cyan-300 font-semibold">900</span>
+                </div>
+                <input type="range" min="300" max="2000" step="100" value="900" oninput="changeDroneCount(this.value)"
+                       class="w-full accent-sky-400 h-1.5 bg-slate-800 rounded-lg cursor-pointer" />
+            </div>
+
+            <!-- 飞行速度调节 -->
+            <div class="flex flex-col gap-1 min-w-[105px]">
+                <div class="flex justify-between text-[11px] font-mono">
+                    <span class="text-slate-400">飞行速度</span>
+                    <span id="slider-speed-label" class="text-cyan-300 font-semibold">1.0x</span>
+                </div>
+                <input type="range" min="0.3" max="2.5" step="0.1" value="1.0" oninput="changeSpeed(this.value)"
+                       class="w-full accent-sky-400 h-1.5 bg-slate-800 rounded-lg cursor-pointer" />
+            </div>
+
+            <!-- 视角切换 -->
+            <div class="flex items-center gap-1 border-l border-slate-700/70 pl-3">
+                <button onclick="setCameraPreset('front')" class="glass-btn px-2.5 py-1.5 rounded-lg text-[11px] text-cyan-200">正视</button>
+                <button onclick="setCameraPreset('top')" class="glass-btn px-2.5 py-1.5 rounded-lg text-[11px] text-cyan-200">俯视</button>
+                <button onclick="setCameraPreset('iso')" class="glass-btn px-2.5 py-1.5 rounded-lg text-[11px] text-cyan-200">3D斜角</button>
+            </div>
+
+            <!-- 音效开关 & 折叠底部栏 -->
+            <div class="flex items-center gap-1.5 border-l border-slate-700/70 pl-3">
+                <button id="audio-toggle-btn" onclick="toggleAudio()" class="glass-btn w-8 h-8 rounded-xl text-slate-400 flex items-center justify-center text-xs" title="音效开关">
+                    <i class="fa-solid fa-volume-xmark"></i>
+                </button>
+                <button onclick="toggleBottomPanel()" class="glass-btn w-8 h-8 rounded-xl text-slate-400 hover:text-cyan-300 flex items-center justify-center text-xs" title="折叠底部控制栏">
+                    <i class="fa-solid fa-chevron-down"></i>
+                </button>
+            </div>
+        </footer>
+    </div>
+
+    <!-- 增强版手绘画板弹窗 -->
+    <div id="draw-modal" class="fixed inset-0 z-50 bg-black/80 backdrop-blur-md hidden flex items-center justify-center p-4">
+        <div class="glass-panel p-5 rounded-3xl max-w-lg w-full flex flex-col gap-3 border border-sky-400/35">
+            <div class="flex items-center justify-between">
+                <h3 class="text-sm font-bold text-cyan-300 flex items-center gap-2">
+                    <i class="fa-solid fa-pen-nib text-purple-400"></i> 自由手绘无人机编队图案
+                </h3>
+                <button onclick="closeDrawModal()" class="text-slate-400 hover:text-white px-1.5 py-0.5" title="关闭画板">
+                    <i class="fa-solid fa-xmark text-base"></i>
+                </button>
+            </div>
+
+            <p class="text-[11px] text-slate-400 leading-relaxed">
+                在下方画布自由绘制线条或轮廓。系统将自动记录矢量笔画并结合像素轮廓进行均匀插值采样，确保快速绘制或细线条也能生成连贯无空洞的无人机阵型。
+            </p>
+
+            <!-- 画笔工具栏：颜色、跟随主色、笔触粗细、撤销 -->
+            <div class="bg-slate-950/85 border border-slate-800/90 rounded-2xl p-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
+                <div class="flex items-center gap-2">
+                    <span class="text-[11px] text-slate-400">笔触色:</span>
+                    <input id="draw-color-picker" type="color" value="#38bdf8" class="w-6 h-6" onchange="onDrawColorPickerChange(this.value)" title="选择画笔颜色" />
+                    <button id="follow-primary-btn" onclick="syncBrushWithPrimaryColor()" class="glass-btn px-2 py-1 rounded-lg text-[10px] text-cyan-200" title="将画笔颜色设为当前主灯光色">
+                        同步主色
+                    </button>
+                </div>
+
+                <div class="flex items-center gap-2 flex-1 min-w-[130px] max-w-[175px]">
+                    <span class="text-[11px] text-slate-400 shrink-0">粗细</span>
+                    <input id="draw-width-slider" type="range" min="4" max="28" step="2" value="14" oninput="onDrawWidthChange(this.value)" class="w-full accent-purple-400 h-1.5 bg-slate-800 rounded-lg cursor-pointer" />
+                    <span id="draw-width-label" class="text-[11px] font-mono text-purple-300 w-7 text-right">14px</span>
+                </div>
+
+                <button id="undo-draw-btn" onclick="undoDrawStroke()" disabled class="glass-btn px-2.5 py-1 rounded-lg text-[11px] text-amber-300 flex items-center gap-1" title="撤销上一笔">
+                    <i class="fa-solid fa-rotate-left"></i>
+                    <span>撤销</span>
+                </button>
+            </div>
+
+            <!-- 手绘画布 -->
+            <div class="relative w-full aspect-square max-h-[380px] mx-auto bg-slate-950 border border-slate-800 rounded-2xl overflow-hidden cursor-crosshair shadow-inner">
+                <canvas id="draw-canvas" width="440" height="440" class="w-full h-full block"></canvas>
+                <div id="draw-empty-hint" class="pointer-events-none absolute inset-0 flex flex-col items-center justify-center text-slate-600 text-xs gap-1.5">
+                    <i class="fa-solid fa-bezier-curve text-2xl opacity-50"></i>
+                    <span>按住鼠标或手指拖动开始绘制</span>
+                </div>
+            </div>
+
+            <!-- 底部操作按钮 -->
+            <div class="flex gap-2.5 pt-0.5">
+                <button onclick="clearDrawCanvas()" class="flex-1 glass-btn py-2 rounded-xl text-xs text-slate-300 font-medium">
+                    <i class="fa-solid fa-eraser mr-1"></i> 清空画布
+                </button>
+                <button onclick="applyDrawnFormation()" class="flex-[1.4] glass-btn active py-2 rounded-xl text-xs text-white font-semibold">
+                    <i class="fa-solid fa-paper-plane mr-1.5"></i> 生成无人机编队
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- 轻量提示条（替代 alert） -->
+    <div id="toast-banner" class="fixed top-20 left-1/2 -translate-x-1/2 z-50 glass-panel px-4 py-2 rounded-full text-xs text-cyan-200 border border-sky-400/50 opacity-0 pointer-events-none transition-opacity duration-300 shadow-lg">
+        <span id="toast-text"></span>
+    </div>
+
+    <script>
+        // ==========================================
+        // 1. 全局状态与参数配置
+        // ==========================================
+        let scene, camera, renderer, controls;
+        let dronePoints, droneGeometry, droneMaterial;
+        let padPoints, padGeometry, padMaterial;
+        let trailPoints, trailGeometry, trailMaterial;
+
+        let droneCount = 900;
+        let animationSpeed = 1.0;
+        let isPaused = false;
+
+        // 飞行阶段: 'grounded' | 'taking_off' | 'formation' | 'landing'
+        let flightPhase = 'taking_off';
+        let trajectoryStyle = 'spiral'; // 'spiral' | 'rocket'
+
+        let currentPreset = 'tree'; // 'tree' | 'heart' | 'star' | 'sphere' | 'spiral' | 'cube' | 'uploaded-image' | 'custom-text' | 'custom-draw'
+        let lightMode = 'customGradient'; // 'customGradient' | 'rainbow' | 'pulse' | 'cyber'
+        let primaryColorHex = '#22d3ee';
+        let secondaryColorHex = '#f59e0b';
+
+        // 导入图片缓存
+        let uploadedImageEl = null;
+        let uploadedImageName = '';
+        let preserveImageColor = true;
+        let imageTargetColors = null; // Float32Array (droneCount * 3)
+
+        // 自由手绘数据与色彩缓存
+        // strokes 结构: Array<{ color: string, width: number, points: Array<{ x: number, y: number }> }>
+        let drawStrokes = [];
+        let activeStroke = null;
+        let currentBrushColor = '#38bdf8';
+        let currentBrushWidth = 14;
+        let preserveDrawColor = true;
+        let drawTargetColors = null; // Float32Array (droneCount * 3)
+        let lastDrawSampleCount = 0;
+
+        // 每台无人机的数据数组
+        let groundPositions = [];
+        let currentPositions = [];
+        let targetPositions = [];
+        let takeoffDelays = [];
+        let takeoffProgress = [];
+        let spiralAngles = [];
+        let hoverSeeds = [];
+
+        let phaseElapsed = 0;
+        let maxTakeoffWindow = 3.6;
+
+        // 面板折叠状态
+        let isLeftCollapsed = false;
+        let isBottomCollapsed = false;
+        let isImmersiveMode = false;
+
+        // FPS 统计
+        let lastFrameTime = performance.now();
+        let fpsFrames = 0;
+        let currentFps = 60;
+
+        // Web Audio 合成音效
+        let audioCtx = null;
+        let audioEnabled = false;
+
+        // 手绘画布
+        let drawCanvas, drawCtx, isDrawingCanvas = false;
+
+        // 离屏画布
+        const textCanvas = document.createElement('canvas');
+        const textCtx = textCanvas.getContext('2d');
+
+        const imgProcessCanvas = document.createElement('canvas');
+        const imgProcessCtx = imgProcessCanvas.getContext('2d');
+
+        // ==========================================
+        // 2. 辅助工具：提示框与音效
+        // ==========================================
+        let toastTimer = null;
+        function showToast(msg) {
+            const banner = document.getElementById('toast-banner');
+            const textEl = document.getElementById('toast-text');
+            textEl.textContent = msg;
+            banner.classList.remove('opacity-0');
+            banner.classList.add('opacity-100');
+            clearTimeout(toastTimer);
+            toastTimer = setTimeout(() => {
+                banner.classList.remove('opacity-100');
+                banner.classList.add('opacity-0');
+            }, 2500);
+        }
+
+        function ensureAudioCtx() {
+            if (!audioCtx) {
+                const AudioContext = window.AudioContext || window.webkitAudioContext;
+                if (AudioContext) audioCtx = new AudioContext();
+            }
+            if (audioCtx && audioCtx.state === 'suspended') {
+                audioCtx.resume().catch(() => {});
+            }
+        }
+
+        function toggleAudio() {
+            audioEnabled = !audioEnabled;
+            if (audioEnabled) ensureAudioCtx();
+            const btn = document.getElementById('audio-toggle-btn');
+            btn.innerHTML = audioEnabled
+                ? '<i class="fa-solid fa-volume-high text-cyan-300"></i>'
+                : '<i class="fa-solid fa-volume-xmark"></i>';
+            showToast(audioEnabled ? '已开启合成音效' : '已关闭音效');
+        }
+
+        function playTone(freqStart = 240, freqEnd = 680, duration = 0.35, gainVal = 0.04) {
+            if (!audioEnabled) return;
+            ensureAudioCtx();
+            if (!audioCtx) return;
+            try {
+                const now = audioCtx.currentTime;
+                const osc = audioCtx.createOscillator();
+                const gain = audioCtx.createGain();
+                osc.type = 'sine';
+                osc.frequency.setValueAtTime(freqStart, now);
+                osc.frequency.exponentialRampToValueAtTime(Math.max(40, freqEnd), now + duration);
+
+                gain.gain.setValueAtTime(gainVal, now);
+                gain.gain.exponentialRampToValueAtTime(0.0008, now + duration);
+
+                osc.connect(gain);
+                gain.connect(audioCtx.destination);
+                osc.start(now);
+                osc.stop(now + duration);
+            } catch (_) {}
+        }
+
+        // ==========================================
+        // 3. Three.js 场景、地面停机坪与无人机群初始化
+        // ==========================================
+        function initScene() {
+            const container = document.getElementById('webgl-container');
+
+            scene = new THREE.Scene();
+            scene.background = new THREE.Color(0x020617);
+            scene.fog = new THREE.FogExp2(0x020617, 0.0042);
+
+            camera = new THREE.PerspectiveCamera(55, window.innerWidth / window.innerHeight, 0.1, 1000);
+            camera.position.set(0, 22, 68);
+
+            renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+            renderer.setSize(window.innerWidth, window.innerHeight);
+            renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+            renderer.toneMapping = THREE.ACESFilmicToneMapping;
+            renderer.toneMappingExposure = 1.25;
+            container.appendChild(renderer.domElement);
+
+            controls = new THREE.OrbitControls(camera, renderer.domElement);
+            controls.enableDamping = true;
+            controls.dampingFactor = 0.06;
+            controls.target.set(0, 11, 0);
+            controls.minDistance = 12;
+            controls.maxDistance = 160;
+            controls.maxPolarAngle = Math.PI * 0.56;
+
+            scene.add(new THREE.AmbientLight(0x1e293b, 0.9));
+            const dirLight = new THREE.DirectionalLight(0x38bdf8, 0.6);
+            dirLight.position.set(20, 60, 30);
+            scene.add(dirLight);
+
+            createStarfield();
+            createGroundBase();
+            initDrawCanvas();
+            rebuildSwarm(droneCount, 'taking_off', 'staggered');
+
+            window.addEventListener('resize', onResize);
+        }
+
+        function createStarfield() {
+            const count = 1800;
+            const geo = new THREE.BufferGeometry();
+            const pos = new Float32Array(count * 3);
+            for (let i = 0; i < count; i++) {
+                pos[i * 3] = (Math.random() - 0.5) * 340;
+                pos[i * 3 + 1] = Math.random() * 160 + 5;
+                pos[i * 3 + 2] = (Math.random() - 0.5) * 340;
+            }
+            geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+            const mat = new THREE.PointsMaterial({
+                size: 0.85,
+                color: 0x94a3b8,
+                transparent: true,
+                opacity: 0.65,
+                blending: THREE.AdditiveBlending,
+                depthWrite: false
+            });
+            scene.add(new THREE.Points(geo, mat));
+        }
+
+        function createGroundBase() {
+            const grid = new THREE.GridHelper(130, 44, 0x0ea5e9, 0x1e293b);
+            grid.position.y = -14;
+            scene.add(grid);
+
+            const ringGeo = new THREE.RingGeometry(36, 36.4, 72);
+            const ringMat = new THREE.MeshBasicMaterial({
+                color: 0x38bdf8,
+                side: THREE.DoubleSide,
+                transparent: true,
+                opacity: 0.25
+            });
+            const ring = new THREE.Mesh(ringGeo, ringMat);
+            ring.rotation.x = Math.PI / 2;
+            ring.position.y = -13.92;
+            scene.add(ring);
+        }
+
+        function createGlowSpriteTexture() {
+            const c = document.createElement('canvas');
+            c.width = 64;
+            c.height = 64;
+            const ctx = c.getContext('2d');
+            const grad = ctx.createRadialGradient(32, 32, 0, 32, 32, 32);
+            grad.addColorStop(0.0, 'rgba(255, 255, 255, 1.0)');
+            grad.addColorStop(0.25, 'rgba(224, 242, 254, 0.92)');
+            grad.addColorStop(0.55, 'rgba(56, 189, 248, 0.45)');
+            grad.addColorStop(1.0, 'rgba(0, 0, 0, 0.0)');
+            ctx.fillStyle = grad;
+            ctx.fillRect(0, 0, 64, 64);
+            return new THREE.CanvasTexture(c);
+        }
+
+        const glowTexture = createGlowSpriteTexture();
+
+        function generateGroundPads(count) {
+            const pads = [];
+            const cols = Math.ceil(Math.sqrt(count * 1.15));
+            const rows = Math.ceil(count / cols);
+            const spacingX = 1.65;
+            const spacingZ = 1.65;
+            const groundY = -13.8;
+
+            for (let i = 0; i < count; i++) {
+                const r = Math.floor(i / cols);
+                const c = i % cols;
+                const x = (c - (cols - 1) / 2) * spacingX;
+                const z = (r - (rows - 1) / 2) * spacingZ;
+                pads.push(new THREE.Vector3(x, groundY, z));
+            }
+            return pads;
+        }
+
+        function rebuildSwarm(newCount, initialPhase = 'taking_off', mode = 'staggered') {
+            droneCount = newCount;
+            document.getElementById('hud-count').textContent = `${droneCount}架`;
+            document.getElementById('slider-count-label').textContent = droneCount;
+
+            if (dronePoints) scene.remove(dronePoints);
+            if (padPoints) scene.remove(padPoints);
+            if (trailPoints) scene.remove(trailPoints);
+
+            groundPositions = generateGroundPads(droneCount);
+            currentPositions = [];
+            targetPositions = [];
+            takeoffDelays = [];
+            takeoffProgress = [];
+            spiralAngles = [];
+            hoverSeeds = [];
+            imageTargetColors = null;
+            drawTargetColors = null;
+
+            const dPosArr = new Float32Array(droneCount * 3);
+            const dColArr = new Float32Array(droneCount * 3);
+            const pPosArr = new Float32Array(droneCount * 3);
+            const tPosArr = new Float32Array(droneCount * 3);
+
+            const cols = Math.ceil(Math.sqrt(droneCount * 1.15));
+            const rows = Math.ceil(droneCount / cols);
+
+            for (let i = 0; i < droneCount; i++) {
+                const pad = groundPositions[i];
+                pPosArr[i * 3] = pad.x;
+                pPosArr[i * 3 + 1] = pad.y;
+                pPosArr[i * 3 + 2] = pad.z;
+
+                const startPos = pad.clone();
+                currentPositions.push(startPos);
+                targetPositions.push(startPos.clone());
+
+                dPosArr[i * 3] = startPos.x;
+                dPosArr[i * 3 + 1] = startPos.y;
+                dPosArr[i * 3 + 2] = startPos.z;
+
+                tPosArr[i * 3] = startPos.x;
+                tPosArr[i * 3 + 1] = startPos.y - 0.6;
+                tPosArr[i * 3 + 2] = startPos.z;
+
+                const r = Math.floor(i / cols);
+                const c = i % cols;
+                let delay = 0;
+                if (mode === 'wave') {
+                    delay = (r / Math.max(1, rows)) * 2.6 + (Math.random() * 0.35);
+                } else {
+                    const distCenter = Math.hypot(c - cols / 2, r - rows / 2) / Math.hypot(cols / 2, rows / 2);
+                    delay = distCenter * 1.8 + Math.random() * 1.8;
+                }
+                takeoffDelays.push(delay);
+                takeoffProgress.push(0);
+                spiralAngles.push(Math.random() * Math.PI * 2);
+                hoverSeeds.push({
+                    fx: 1.2 + Math.random() * 1.5,
+                    fy: 1.4 + Math.random() * 1.5,
+                    fz: 1.2 + Math.random() * 1.5,
+                    phase: Math.random() * Math.PI * 2
+                });
+
+                dColArr[i * 3] = 0.2;
+                dColArr[i * 3 + 1] = 0.85;
+                dColArr[i * 3 + 2] = 1.0;
+            }
+
+            padGeometry = new THREE.BufferGeometry();
+            padGeometry.setAttribute('position', new THREE.BufferAttribute(pPosArr, 3));
+            padMaterial = new THREE.PointsMaterial({
+                size: 0.9,
+                map: glowTexture,
+                color: 0x0284c7,
+                transparent: true,
+                opacity: 0.55,
+                blending: THREE.AdditiveBlending,
+                depthWrite: false
+            });
+            padPoints = new THREE.Points(padGeometry, padMaterial);
+            scene.add(padPoints);
+
+            droneGeometry = new THREE.BufferGeometry();
+            droneGeometry.setAttribute('position', new THREE.BufferAttribute(dPosArr, 3));
+            droneGeometry.setAttribute('color', new THREE.BufferAttribute(dColArr, 3));
+            droneMaterial = new THREE.PointsMaterial({
+                size: 1.75,
+                map: glowTexture,
+                vertexColors: true,
+                transparent: true,
+                opacity: 0.96,
+                blending: THREE.AdditiveBlending,
+                depthWrite: false
+            });
+            dronePoints = new THREE.Points(droneGeometry, droneMaterial);
+            scene.add(dronePoints);
+
+            trailGeometry = new THREE.BufferGeometry();
+            trailGeometry.setAttribute('position', new THREE.BufferAttribute(tPosArr, 3));
+            trailGeometry.setAttribute('color', new THREE.BufferAttribute(new Float32Array(dColArr)));
+            trailMaterial = new THREE.PointsMaterial({
+                size: 1.05,
+                map: glowTexture,
+                vertexColors: true,
+                transparent: true,
+                opacity: 0.42,
+                blending: THREE.AdditiveBlending,
+                depthWrite: false
+            });
+            trailPoints = new THREE.Points(trailGeometry, trailMaterial);
+            scene.add(trailPoints);
+
+            computeTargetsForCurrentSource();
+
+            flightPhase = initialPhase;
+            phaseElapsed = 0;
+            updatePhaseUI();
+            updateFormationHUD();
+        }
+
+        // ==========================================
+        // 4. 编队坐标计算（预设、图片、文字、增强自由手绘）
+        // ==========================================
+        function computeTargetsForCurrentSource() {
+            if (currentPreset === 'uploaded-image' && uploadedImageEl) {
+                sampleImageToTargets(uploadedImageEl);
+                return;
+            }
+            if (currentPreset === 'custom-text') {
+                const txt = document.getElementById('custom-text-input').value.trim() || '圣诞快乐';
+                sampleTextToTargets(txt);
+                return;
+            }
+            if (currentPreset === 'custom-draw') {
+                sampleDrawnStrokesToTargets();
+                return;
+            }
+            targetPositions = generatePresetPoints(currentPreset, droneCount);
+        }
+
+        function generatePresetPoints(type, count) {
+            const pts = [];
+            if (type === 'tree') {
+                const starCount = Math.max(25, Math.floor(count * 0.06));
+                const trunkCount = Math.max(30, Math.floor(count * 0.08));
+                const foliageCount = Math.max(10, count - starCount - trunkCount);
+
+                for (let i = 0; i < foliageCount; i++) {
+                    const t = i / foliageCount;
+                    const h = t * 28 - 3;
+                    const tiers = 5;
+                    const tierWave = 1.0 + 0.16 * Math.sin(t * Math.PI * 2 * tiers);
+                    const baseRadius = (1 - t) * 14.5 * tierWave;
+                    const angle = i * 2.39996 + t * 14.0;
+                    const rFactor = i % 5 === 0 ? 0.55 + Math.random() * 0.4 : 0.85 + Math.random() * 0.15;
+                    const r = baseRadius * rFactor;
+                    pts.push(new THREE.Vector3(Math.cos(angle) * r, h, Math.sin(angle) * r));
+                }
+
+                for (let i = 0; i < starCount; i++) {
+                    const a = (i / starCount) * Math.PI * 2 * 5;
+                    const rad = (i % 2 === 0 ? 3.2 : 1.35) * (0.65 + 0.35 * Math.random());
+                    pts.push(new THREE.Vector3(Math.cos(a) * rad, 26.8 + Math.sin(a) * rad, (Math.random() - 0.5) * 1.4));
+                }
+
+                for (let i = 0; i < trunkCount; i++) {
+                    const a = Math.random() * Math.PI * 2;
+                    const rad = Math.random() * 2.2;
+                    const y = -7.5 + Math.random() * 4.5;
+                    pts.push(new THREE.Vector3(Math.cos(a) * rad, y, Math.sin(a) * rad));
+                }
+                return pts;
+            }
+
+            if (type === 'heart') {
+                for (let i = 0; i < count; i++) {
+                    const t = (i / count) * Math.PI * 2;
+                    const scale = 0.82 + 0.18 * Math.sin(i * 1.7);
+                    const x = 16 * Math.pow(Math.sin(t), 3) * scale;
+                    const y = (13 * Math.cos(t) - 5 * Math.cos(2 * t) - 2 * Math.cos(3 * t) - Math.cos(4 * t)) * scale + 11;
+                    const z = ((i % 7) - 3) * 1.1;
+                    pts.push(new THREE.Vector3(x, y, z));
+                }
+                return pts;
+            }
+
+            if (type === 'star') {
+                for (let i = 0; i < count; i++) {
+                    const angle = (i / count) * Math.PI * 2 * 5;
+                    const r = (i % 2 === 0 ? 18 : 7.8) * (0.75 + Math.random() * 0.25);
+                    pts.push(new THREE.Vector3(Math.cos(angle) * r, Math.sin(angle) * r + 11, (Math.random() - 0.5) * 4.5));
+                }
+                return pts;
+            }
+
+            if (type === 'sphere') {
+                const radius = 15.5;
+                for (let i = 0; i < count; i++) {
+                    const phi = Math.acos(1 - (2 * (i + 0.5)) / count);
+                    const theta = Math.PI * (1 + Math.sqrt(5)) * i;
+                    pts.push(new THREE.Vector3(
+                        radius * Math.sin(phi) * Math.cos(theta),
+                        radius * Math.cos(phi) + 11,
+                        radius * Math.sin(phi) * Math.sin(theta)
+                    ));
+                }
+                return pts;
+            }
+
+            if (type === 'spiral') {
+                for (let i = 0; i < count; i++) {
+                    const strand = i % 2;
+                    const t = (i / count) * Math.PI * 7;
+                    const r = 11.5 * (1 - (i / count) * 0.35);
+                    const angle = t + strand * Math.PI;
+                    const y = (i / count) * 28 - 3;
+                    pts.push(new THREE.Vector3(Math.cos(angle) * r, y, Math.sin(angle) * r));
+                }
+                return pts;
+            }
+
+            const side = Math.ceil(Math.cbrt(count));
+            const span = 22;
+            const step = span / Math.max(1, side - 1);
+            for (let i = 0; i < count; i++) {
+                const ix = i % side;
+                const iy = Math.floor(i / side) % side;
+                const iz = Math.floor(i / (side * side)) % side;
+                pts.push(new THREE.Vector3(
+                    (ix - (side - 1) / 2) * step,
+                    (iy - (side - 1) / 2) * step + 11,
+                    (iz - (side - 1) / 2) * step
+                ));
+            }
+            return pts;
+        }
+
+        // ==========================================
+        // 5. 增强版自由手绘系统（矢量路径插值 + 像素轮廓扫描）
+        // ==========================================
+        function initDrawCanvas() {
+            drawCanvas = document.getElementById('draw-canvas');
+            if (!drawCanvas) return;
+            drawCtx = drawCanvas.getContext('2d');
+            redrawDrawCanvas();
+
+            const getPos = (evt) => {
+                const rect = drawCanvas.getBoundingClientRect();
+                const clientX = evt.touches && evt.touches.length ? evt.touches[0].clientX : evt.clientX;
+                const clientY = evt.touches && evt.touches.length ? evt.touches[0].clientY : evt.clientY;
+                return {
+                    x: (clientX - rect.left) * (drawCanvas.width / Math.max(1, rect.width)),
+                    y: (clientY - rect.top) * (drawCanvas.height / Math.max(1, rect.height))
+                };
+            };
+
+            const onDown = (e) => {
+                if (e.touches && e.touches.length > 1) return;
+                isDrawingCanvas = true;
+                const p = getPos(e);
+                activeStroke = {
+                    color: currentBrushColor,
+                    width: currentBrushWidth,
+                    points: [p]
+                };
+                drawStrokes.push(activeStroke);
+                updateDrawToolbarState();
+                redrawDrawCanvas();
+            };
+
+            const onMove = (e) => {
+                if (!isDrawingCanvas || !activeStroke) return;
+                if (e.touches) e.preventDefault();
+                const p = getPos(e);
+                const pts = activeStroke.points;
+                const last = pts[pts.length - 1];
+                // 避免距离过近的冗余点
+                if (!last || Math.hypot(p.x - last.x, p.y - last.y) >= 1.5) {
+                    pts.push(p);
+                    redrawDrawCanvas();
+                }
+            };
+
+            const onUp = () => {
+                if (!isDrawingCanvas) return;
+                isDrawingCanvas = false;
+                if (activeStroke && activeStroke.points.length === 1) {
+                    // 单点点击也保留有效笔画点
+                    const p = activeStroke.points[0];
+                    activeStroke.points.push({ x: p.x + 0.5, y: p.y + 0.5 });
+                }
+                activeStroke = null;
+                updateDrawToolbarState();
+            };
+
+            drawCanvas.addEventListener('mousedown', onDown);
+            drawCanvas.addEventListener('mousemove', onMove);
+            window.addEventListener('mouseup', onUp);
+            drawCanvas.addEventListener('touchstart', onDown, { passive: false });
+            drawCanvas.addEventListener('touchmove', onMove, { passive: false });
+            window.addEventListener('touchend', onUp);
+        }
+
+        function redrawDrawCanvas() {
+            if (!drawCtx || !drawCanvas) return;
+            drawCtx.fillStyle = '#020617';
+            drawCtx.fillRect(0, 0, drawCanvas.width, drawCanvas.height);
+
+            // 绘制微妙辅助网格
+            drawCtx.strokeStyle = 'rgba(56, 189, 248, 0.06)';
+            drawCtx.lineWidth = 1;
+            const step = 44;
+            for (let g = step; g < drawCanvas.width; g += step) {
+                drawCtx.beginPath();
+                drawCtx.moveTo(g, 0);
+                drawCtx.lineTo(g, drawCanvas.height);
+                drawCtx.stroke();
+
+                drawCtx.beginPath();
+                drawCtx.moveTo(0, g);
+                drawCtx.lineTo(drawCanvas.width, g);
+                drawCtx.stroke();
+            }
+
+            // 按笔画顺序重绘
+            for (const stroke of drawStrokes) {
+                if (!stroke.points || stroke.points.length === 0) continue;
+                drawCtx.save();
+                drawCtx.strokeStyle = stroke.color || '#38bdf8';
+                drawCtx.fillStyle = stroke.color || '#38bdf8';
+                drawCtx.lineWidth = stroke.width || 14;
+                drawCtx.lineCap = 'round';
+                drawCtx.lineJoin = 'round';
+
+                if (stroke.points.length === 1) {
+                    drawCtx.beginPath();
+                    drawCtx.arc(stroke.points[0].x, stroke.points[0].y, (stroke.width || 14) * 0.5, 0, Math.PI * 2);
+                    drawCtx.fill();
+                } else {
+                    drawCtx.beginPath();
+                    drawCtx.moveTo(stroke.points[0].x, stroke.points[0].y);
+                    for (let i = 1; i < stroke.points.length; i++) {
+                        drawCtx.lineTo(stroke.points[i].x, stroke.points[i].y);
+                    }
+                    drawCtx.stroke();
+                }
+                drawCtx.restore();
+            }
+        }
+
+        function updateDrawToolbarState() {
+            const hasStrokes = drawStrokes.length > 0;
+            const undoBtn = document.getElementById('undo-draw-btn');
+            const hintEl = document.getElementById('draw-empty-hint');
+            if (undoBtn) undoBtn.disabled = !hasStrokes;
+            if (hintEl) hintEl.classList.toggle('hidden', hasStrokes);
+        }
+
+        function onDrawColorPickerChange(hex) {
+            currentBrushColor = hex;
+        }
+
+        function syncBrushWithPrimaryColor() {
+            currentBrushColor = primaryColorHex;
+            const picker = document.getElementById('draw-color-picker');
+            if (picker) picker.value = primaryColorHex;
+            showToast('画笔颜色已同步为主灯光色');
+        }
+
+        function onDrawWidthChange(val) {
+            currentBrushWidth = parseInt(val, 10) || 14;
+            const lbl = document.getElementById('draw-width-label');
+            if (lbl) lbl.textContent = `${currentBrushWidth}px`;
+        }
+
+        function undoDrawStroke() {
+            if (drawStrokes.length === 0) return;
+            drawStrokes.pop();
+            redrawDrawCanvas();
+            updateDrawToolbarState();
+            showToast('已撤销上一笔画');
+        }
+
+        function clearDrawCanvas() {
+            drawStrokes = [];
+            activeStroke = null;
+            redrawDrawCanvas();
+            updateDrawToolbarState();
+        }
+
+        function openDrawModal(forceFresh = false) {
+            document.getElementById('draw-modal').classList.remove('hidden');
+            if (!drawCtx) initDrawCanvas();
+
+            // 同步当前画笔控件状态
+            const picker = document.getElementById('draw-color-picker');
+            const slider = document.getElementById('draw-width-slider');
+            const lbl = document.getElementById('draw-width-label');
+            if (picker) picker.value = currentBrushColor;
+            if (slider) slider.value = currentBrushWidth;
+            if (lbl) lbl.textContent = `${currentBrushWidth}px`;
+
+            if (forceFresh) {
+                clearDrawCanvas();
+                showToast('已新建空白手绘画布');
+            } else {
+                redrawDrawCanvas();
+                updateDrawToolbarState();
+            }
+        }
+
+        function closeDrawModal() {
+            isDrawingCanvas = false;
+            activeStroke = null;
+            document.getElementById('draw-modal').classList.add('hidden');
+        }
+
+        // 将记录的矢量笔画与画布像素结合，生成均匀无断点的 3D 编队点云
+        function sampleDrawnStrokesToTargets() {
+            const candidatePoints = []; // { x, y, z, r, g, b }
+            const w = drawCanvas.width;
+            const h = drawCanvas.height;
+
+            // 1. 矢量路径弧长插值采样（保证快速移动时线条绝对连贯）
+            for (const stroke of drawStrokes) {
+                if (!stroke.points || stroke.points.length === 0) continue;
+                const col = new THREE.Color(stroke.color || '#38bdf8');
+                const halfThick = Math.max(2, (stroke.width || 14) * 0.35);
+
+                if (stroke.points.length === 1) {
+                    const p = stroke.points[0];
+                    for (let k = 0; k < 8; k++) {
+                        const ang = (k / 8) * Math.PI * 2;
+                        const rad = Math.random() * halfThick * 0.6;
+                        candidatePoints.push({
+                            px: p.x + Math.cos(ang) * rad,
+                            py: p.y + Math.sin(ang) * rad,
+                            r: col.r, g: col.g, b: col.b
+                        });
+                    }
+                    continue;
+                }
+
+                for (let i = 0; i < stroke.points.length - 1; i++) {
+                    const p0 = stroke.points[i];
+                    const p1 = stroke.points[i + 1];
+                    const dist = Math.hypot(p1.x - p0.x, p1.y - p0.y);
+                    // 每约 4.5px 插值一个中心点
+                    const steps = Math.max(1, Math.ceil(dist / 4.5));
+                    for (let s = 0; s <= steps; s++) {
+                        const t = s / steps;
+                        const cx = p0.x + (p1.x - p0.x) * t;
+                        const cy = p0.y + (p1.y - p0.y) * t;
+                        candidatePoints.push({
+                            px: cx,
+                            py: cy,
+                            r: col.r, g: col.g, b: col.b
+                        });
+                        // 若笔触较粗，在法向两侧补充边缘点以体现笔触厚度
+                        if (halfThick > 4.5 && s % 2 === 0 && dist > 0.01) {
+                            const nx = -(p1.y - p0.y) / dist;
+                            const ny = (p1.x - p0.x) / dist;
+                            const side = (s % 4 === 0 ? 1 : -1) * halfThick * 0.55;
+                            candidatePoints.push({
+                                px: cx + nx * side,
+                                py: cy + ny * side,
+                                r: col.r, g: col.g, b: col.b
+                            });
+                        }
+                    }
+                }
+            }
+
+            // 2. 补充画布像素扫描点（兜底与细节增强）
+            if (drawCtx) {
+                const imgData = drawCtx.getImageData(0, 0, w, h).data;
+                for (let y = 0; y < h; y += 6) {
+                    for (let x = 0; x < w; x += 6) {
+                        const idx = (y * w + x) * 4;
+                        const r = imgData[idx] / 255;
+                        const g = imgData[idx + 1] / 255;
+                        const b = imgData[idx + 2] / 255;
+                        const lum = 0.299 * r + 0.587 * g + 0.114 * b;
+                        // 排除深色背景(#020617)与极暗网格
+                        if (lum > 0.16) {
+                            candidatePoints.push({
+                                px: x,
+                                py: y,
+                                r: Math.min(1, r * 1.15),
+                                g: Math.min(1, g * 1.15),
+                                b: Math.min(1, b * 1.15)
+                            });
+                        }
+                    }
+                }
+            }
+
+            if (candidatePoints.length === 0) {
+                lastDrawSampleCount = 0;
+                drawTargetColors = null;
+                targetPositions = generatePresetPoints('heart', droneCount);
+                return;
+            }
+
+            lastDrawSampleCount = candidatePoints.length;
+
+            // 计算绘制内容的包围盒中心，实现精准居中与比例适配
+            let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+            for (const pt of candidatePoints) {
+                if (pt.px < minX) minX = pt.px;
+                if (pt.px > maxX) maxX = pt.px;
+                if (pt.py < minY) minY = pt.py;
+                if (pt.py > maxY) maxY = pt.py;
+            }
+            const spanX = Math.max(24, maxX - minX);
+            const spanY = Math.max(24, maxY - minY);
+            const centerX = (minX + maxX) * 0.5;
+            const centerY = (minY + maxY) * 0.5;
+
+            // 映射到空中编队范围（宽/高最大约 28 单位，中心高度 y ≈ 11.5）
+            const targetSpan = 28;
+            const scale = targetSpan / Math.max(spanX, spanY);
+
+            const newTargets = [];
+            const newColors = new Float32Array(droneCount * 3);
+
+            // 按顺序均匀采样并加入轻微抖动，使线条平滑饱满
+            for (let i = 0; i < droneCount; i++) {
+                const idx = Math.floor((i / droneCount) * candidatePoints.length) % candidatePoints.length;
+                const cp = candidatePoints[idx];
+
+                const wx = (cp.px - centerX) * scale + (Math.random() - 0.5) * 0.22;
+                const wy = (centerY - cp.py) * scale + 11.5 + (Math.random() - 0.5) * 0.22;
+                const wz = (Math.random() - 0.5) * 1.4;
+
+                newTargets.push(new THREE.Vector3(wx, wy, wz));
+                newColors[i * 3] = cp.r;
+                newColors[i * 3 + 1] = cp.g;
+                newColors[i * 3 + 2] = cp.b;
+            }
+
+            targetPositions = newTargets;
+            drawTargetColors = newColors;
+            updateDrawUIState();
+        }
+
+        function applyDrawnFormation() {
+            if (!drawStrokes || drawStrokes.length === 0) {
+                showToast('请先在画布中绘制图案后再生成编队');
+                return;
+            }
+
+            currentPreset = 'custom-draw';
+            imageTargetColors = null;
+            clearPresetActive();
+            sampleDrawnStrokesToTargets();
+            closeDrawModal();
+            updateFormationHUD();
+            updateDrawUIState();
+            ensureAirborneAndGather('自由手绘图案已映射到 3D 无人机编队');
+        }
+
+        function reapplyDrawnFormation() {
+            if (!drawStrokes || drawStrokes.length === 0) {
+                openDrawModal(false);
+                return;
+            }
+            currentPreset = 'custom-draw';
+            imageTargetColors = null;
+            clearPresetActive();
+            sampleDrawnStrokesToTargets();
+            updateFormationHUD();
+            updateDrawUIState();
+            ensureAirborneAndGather('已重新集结自由手绘编队');
+        }
+
+        function onPreserveDrawColorChange(checked) {
+            preserveDrawColor = checked;
+            if (currentPreset === 'custom-draw') {
+                sampleDrawnStrokesToTargets();
+                updateDroneColors(performance.now() * 0.001);
+            }
+        }
+
+        function updateDrawUIState() {
+            const hasHistory = drawStrokes && drawStrokes.length > 0;
+            const isActiveDraw = currentPreset === 'custom-draw';
+
+            const badge = document.getElementById('draw-status-badge');
+            const optionsBox = document.getElementById('draw-options-box');
+            const reapplyBtn = document.getElementById('reapply-draw-btn');
+            const btnLabel = document.getElementById('draw-btn-label');
+            const summaryText = document.getElementById('draw-summary-text');
+
+            if (badge) badge.classList.toggle('hidden', !isActiveDraw);
+            if (optionsBox) optionsBox.classList.toggle('hidden', !hasHistory && !isActiveDraw);
+            if (reapplyBtn) reapplyBtn.disabled = !hasHistory;
+            if (btnLabel) btnLabel.textContent = hasHistory ? '重新编辑手绘' : '自由手绘图案';
+            if (summaryText) {
+                summaryText.textContent = `已记录 ${drawStrokes.length} 笔画 · ${lastDrawSampleCount} 采样点`;
+            }
+        }
+
+        // ==========================================
+        // 6. 导入图片与文字编队
+        // ==========================================
+        function handleImageUpload(event) {
+            const file = event.target.files && event.target.files[0];
+            if (!file) return;
+
+            const reader = new FileReader();
+            reader.onload = function (e) {
+                const img = new Image();
+                img.onload = function () {
+                    uploadedImageEl = img;
+                    uploadedImageName = file.name;
+
+                    document.getElementById('uploaded-img-preview').src = e.target.result;
+                    document.getElementById('uploaded-img-name').textContent = file.name;
+                    document.getElementById('image-preview-box').classList.remove('hidden');
+
+                    currentPreset = 'uploaded-image';
+                    drawTargetColors = null;
+                    clearPresetActive();
+                    sampleImageToTargets(img);
+                    updateFormationHUD();
+                    updateDrawUIState();
+                    ensureAirborneAndGather(`已导入图片「${file.name}」，无人机正在集结成型`);
+                };
+                img.src = e.target.result;
+            };
+            reader.readAsDataURL(file);
+            event.target.value = '';
+        }
+
+        function reapplyUploadedImage() {
+            if (!uploadedImageEl) return;
+            currentPreset = 'uploaded-image';
+            drawTargetColors = null;
+            clearPresetActive();
+            sampleImageToTargets(uploadedImageEl);
+            updateFormationHUD();
+            updateDrawUIState();
+            ensureAirborneAndGather('已重新应用图片编队');
+        }
+
+        function onPreserveImageColorChange(checked) {
+            preserveImageColor = checked;
+            if (currentPreset === 'uploaded-image' && uploadedImageEl) {
+                sampleImageToTargets(uploadedImageEl);
+                updateDroneColors(performance.now() * 0.001);
+            }
+        }
+
+        function sampleImageToTargets(img) {
+            const w = 110;
+            const h = 110;
+            imgProcessCanvas.width = w;
+            imgProcessCanvas.height = h;
+            imgProcessCtx.clearRect(0, 0, w, h);
+
+            const scale = Math.min(w / img.width, h / img.height);
+            const drawW = img.width * scale;
+            const drawH = img.height * scale;
+            const offsetX = (w - drawW) / 2;
+            const offsetY = (h - drawH) / 2;
+            imgProcessCtx.drawImage(img, offsetX, offsetY, drawW, drawH);
+
+            const data = imgProcessCtx.getImageData(0, 0, w, h).data;
+            const candidates = [];
+
+            for (let y = 0; y < h; y++) {
+                for (let x = 0; x < w; x++) {
+                    const idx = (y * w + x) * 4;
+                    const r = data[idx] / 255;
+                    const g = data[idx + 1] / 255;
+                    const b = data[idx + 2] / 255;
+                    const a = data[idx + 3] / 255;
+                    const lum = 0.299 * r + 0.587 * g + 0.114 * b;
+
+                    if (a > 0.25 && lum > 0.08) {
+                        candidates.push({
+                            x: ((x / w) - 0.5) * 32,
+                            y: (0.5 - (y / h)) * 32 + 11.5,
+                            z: (lum - 0.5) * 3.5,
+                            r, g, b
+                        });
+                    }
+                }
+            }
+
+            if (candidates.length === 0) {
+                targetPositions = generatePresetPoints('heart', droneCount);
+                imageTargetColors = null;
+                return;
+            }
+
+            const newTargets = [];
+            const newColors = new Float32Array(droneCount * 3);
+
+            for (let i = 0; i < droneCount; i++) {
+                const sampleIdx = Math.floor((i / droneCount) * candidates.length);
+                const c = candidates[sampleIdx % candidates.length];
+                newTargets.push(new THREE.Vector3(
+                    c.x + (Math.random() - 0.5) * 0.25,
+                    c.y + (Math.random() - 0.5) * 0.25,
+                    c.z + (Math.random() - 0.5) * 0.35
+                ));
+                newColors[i * 3] = Math.min(1, c.r * 1.15);
+                newColors[i * 3 + 1] = Math.min(1, c.g * 1.15);
+                newColors[i * 3 + 2] = Math.min(1, c.b * 1.15);
+            }
+
+            targetPositions = newTargets;
+            imageTargetColors = newColors;
+        }
+
+        function applyTextFormation() {
+            const txt = document.getElementById('custom-text-input').value.trim();
+            if (!txt) {
+                showToast('请先输入要展示的文字');
+                return;
+            }
+            currentPreset = 'custom-text';
+            imageTargetColors = null;
+            drawTargetColors = null;
+            clearPresetActive();
+            sampleTextToTargets(txt);
+            updateFormationHUD();
+            updateDrawUIState();
+            ensureAirborneAndGather(`文字「${txt}」编队已下发`);
+        }
+
+        function sampleTextToTargets(txt) {
+            textCanvas.width = 520;
+            textCanvas.height = 180;
+            textCtx.fillStyle = '#000000';
+            textCtx.fillRect(0, 0, 520, 180);
+
+            const fontSize = Math.min(96, Math.floor(440 / Math.max(1, txt.length)));
+            textCtx.fillStyle = '#ffffff';
+            textCtx.font = `bold ${fontSize}px "Noto Sans SC", sans-serif`;
+            textCtx.textAlign = 'center';
+            textCtx.textBaseline = 'middle';
+            textCtx.fillText(txt, 260, 90);
+
+            const data = textCtx.getImageData(0, 0, 520, 180).data;
+            const pts = [];
+            for (let y = 0; y < 180; y += 3) {
+                for (let x = 0; x < 520; x += 3) {
+                    if (data[(y * 520 + x) * 4] > 120) {
+                        pts.push(new THREE.Vector3(
+                            (x - 260) * 0.085,
+                            (90 - y) * 0.085 + 11,
+                            (Math.random() - 0.5) * 1.6
+                        ));
+                    }
+                }
+            }
+            if (!pts.length) return;
+            const out = [];
+            for (let i = 0; i < droneCount; i++) {
+                const p = pts[i % pts.length];
+                out.push(new THREE.Vector3(
+                    p.x + (Math.random() - 0.5) * 0.25,
+                    p.y + (Math.random() - 0.5) * 0.25,
+                    p.z
+                ));
+            }
+            targetPositions = out;
+        }
+
+        // ==========================================
+        // 7. 单机起飞 / 集结 / 返航降落 调度与动画
+        // ==========================================
+        function triggerTakeoff(mode = 'staggered') {
+            rebuildSwarm(droneCount, 'taking_off', mode);
+            playTone(180, 760, 0.55, 0.05);
+            showToast(mode === 'wave' ? '启动波次升空序列，观察各排无人机依次爬升' : '启动错落起飞序列，每架无人机按延迟螺旋升空');
+        }
+
+        function triggerLanding() {
+            flightPhase = 'landing';
+            phaseElapsed = 0;
+            for (let i = 0; i < droneCount; i++) {
+                takeoffDelays[i] = Math.random() * 1.6;
+            }
+            updatePhaseUI();
+            playTone(620, 170, 0.5, 0.045);
+            showToast('收到返航指令，无人机群正有序降落回停机坪');
+        }
+
+        function regroupToFormation() {
+            computeTargetsForCurrentSource();
+            if (flightPhase === 'grounded' || flightPhase === 'landing') {
+                flightPhase = 'taking_off';
+                phaseElapsed = 0;
+                for (let i = 0; i < droneCount; i++) {
+                    takeoffProgress[i] = Math.max(takeoffProgress[i], 0.05);
+                    takeoffDelays[i] = (i / droneCount) * 1.8 + Math.random() * 0.4;
+                }
+            } else {
+                flightPhase = 'formation';
+            }
+            updatePhaseUI();
+            playTone(320, 720, 0.35, 0.04);
+            showToast('无人机正飞向目标编队位置');
+        }
+
+        function setTrajectoryStyle(style) {
+            trajectoryStyle = style;
+            document.getElementById('traj-spiral').classList.toggle('active', style === 'spiral');
+            document.getElementById('traj-rocket').classList.toggle('active', style === 'rocket');
+            document.getElementById('flight-mode-badge').textContent = style === 'spiral' ? '螺旋盘旋' : '加速跃升';
+        }
+
+        function selectPresetFormation(name) {
+            currentPreset = name;
+            imageTargetColors = null;
+            drawTargetColors = null;
+            document.querySelectorAll('.preset-btn').forEach(btn => {
+                btn.classList.toggle('active', btn.dataset.preset === name);
+            });
+            computeTargetsForCurrentSource();
+            updateFormationHUD();
+            updateDrawUIState();
+            ensureAirborneAndGather(`已切换至「${getPresetChineseName(name)}」编队`);
+        }
+
+        function clearPresetActive() {
+            document.querySelectorAll('.preset-btn').forEach(btn => btn.classList.remove('active'));
+        }
+
+        function getPresetChineseName(name) {
+            const map = {
+                tree: '🎄 圣诞树',
+                heart: '爱心矩阵',
+                star: '五角星芒',
+                sphere: '星云球体',
+                spiral: '双螺旋塔',
+                cube: '量子魔方',
+                'custom-draw': '自由手绘',
+                'uploaded-image': '导入图片',
+                'custom-text': '文字编队'
+            };
+            return map[name] || '自定义编队';
+        }
+
+        function updateFormationHUD() {
+            const el = document.getElementById('hud-formation');
+            if (!el) return;
+            if (currentPreset === 'custom-text') {
+                const txt = document.getElementById('custom-text-input').value.trim() || '文字编队';
+                el.textContent = `文字·${txt}`;
+            } else {
+                el.textContent = getPresetChineseName(currentPreset);
+            }
+        }
+
+        function ensureAirborneAndGather(msg) {
+            if (flightPhase === 'grounded' || flightPhase === 'landing') {
+                flightPhase = 'taking_off';
+                phaseElapsed = 0;
+                for (let i = 0; i < droneCount; i++) {
+                    takeoffDelays[i] = Math.random() * 1.6;
+                }
+            } else {
+                flightPhase = 'formation';
+            }
+            updatePhaseUI();
+            playTone(280, 640, 0.32, 0.035);
+            if (msg) showToast(msg);
+        }
+
+        function updatePhaseUI() {
+            const phaseEl = document.getElementById('hud-phase');
+            const dotEl = document.getElementById('status-dot');
+            if (flightPhase === 'grounded') {
+                phaseEl.textContent = '地面待命';
+                phaseEl.className = 'text-amber-300 font-semibold';
+                dotEl.className = 'w-2 h-2 rounded-full bg-amber-400';
+            } else if (flightPhase === 'taking_off') {
+                phaseEl.textContent = '逐机起飞中';
+                phaseEl.className = 'text-emerald-300 font-semibold';
+                dotEl.className = 'w-2 h-2 rounded-full bg-emerald-400 animate-ping';
+            } else if (flightPhase === 'landing') {
+                phaseEl.textContent = '返航降落中';
+                phaseEl.className = 'text-orange-300 font-semibold';
+                dotEl.className = 'w-2 h-2 rounded-full bg-orange-400 animate-pulse';
+            } else {
+                phaseEl.textContent = '编队演进中';
+                phaseEl.className = 'text-cyan-300 font-semibold';
+                dotEl.className = 'w-2 h-2 rounded-full bg-cyan-400';
+            }
+        }
+
+        // ==========================================
+        // 8. 颜色与灯光系统
+        // ==========================================
+        function setLightMode(mode) {
+            lightMode = mode;
+            document.querySelectorAll('.light-mode-btn').forEach(btn => {
+                btn.classList.toggle('active', btn.dataset.mode === mode);
+            });
+            updateDroneColors(performance.now() * 0.001);
+        }
+
+        function updateCustomColors() {
+            primaryColorHex = document.getElementById('primary-color-picker').value;
+            secondaryColorHex = document.getElementById('secondary-color-picker').value;
+            setLightMode('customGradient');
+        }
+
+        function applyColorScheme(primary, secondary, mode = 'customGradient') {
+            primaryColorHex = primary;
+            secondaryColorHex = secondary;
+            document.getElementById('primary-color-picker').value = primary;
+            document.getElementById('secondary-color-picker').value = secondary;
+            setLightMode(mode);
+            showToast('已应用灯光配色方案');
+        }
+
+        function updateDroneColors(timeSec) {
+            const colAttr = droneGeometry.attributes.color;
+            const c1 = new THREE.Color(primaryColorHex);
+            const c2 = new THREE.Color(secondaryColorHex);
+            const tmp = new THREE.Color();
+
+            const useImageOriginal = (currentPreset === 'uploaded-image' && preserveImageColor && imageTargetColors);
+            const useDrawOriginal = (currentPreset === 'custom-draw' && preserveDrawColor && drawTargetColors);
+
+            for (let i = 0; i < droneCount; i++) {
+                const pos = currentPositions[i];
+                const tProg = takeoffProgress[i];
+
+                if (useImageOriginal) {
+                    tmp.setRGB(
+                        imageTargetColors[i * 3],
+                        imageTargetColors[i * 3 + 1],
+                        imageTargetColors[i * 3 + 2]
+                    );
+                } else if (useDrawOriginal) {
+                    tmp.setRGB(
+                        drawTargetColors[i * 3],
+                        drawTargetColors[i * 3 + 1],
+                        drawTargetColors[i * 3 + 2]
+                    );
+                    // 叠加轻微呼吸光泽
+                    const shimmer = 0.9 + 0.14 * Math.sin(timeSec * 3.0 + i * 0.08);
+                    tmp.multiplyScalar(shimmer);
+                } else if (lightMode === 'rainbow') {
+                    const hue = ((i / droneCount) + timeSec * 0.12) % 1.0;
+                    tmp.setHSL(hue, 0.9, 0.62);
+                } else if (lightMode === 'pulse') {
+                    const wave = 0.5 + 0.5 * Math.sin(timeSec * 3.5 + pos.y * 0.25 + i * 0.05);
+                    tmp.lerpColors(c1, c2, wave);
+                    tmp.multiplyScalar(0.75 + 0.45 * wave);
+                } else if (lightMode === 'cyber') {
+                    const ratio = Math.min(1, Math.max(0, (pos.y + 10) / 36));
+                    tmp.lerpColors(new THREE.Color(0x06b6d4), new THREE.Color(0xe879f9), ratio);
+                } else {
+                    const ratio = Math.min(1, Math.max(0, (pos.y + 12) / 36));
+                    tmp.lerpColors(c1, c2, ratio);
+                }
+
+                if (tProg <= 0.01 && flightPhase !== 'formation') {
+                    tmp.multiplyScalar(0.45);
+                }
+
+                colAttr.setXYZ(i, tmp.r, tmp.g, tmp.b);
+            }
+            colAttr.needsUpdate = true;
+        }
+
+        // ==========================================
+        // 9. 主循环：单机起飞动画细节 + 悬停微扰动 + 渲染
+        // ==========================================
+        function animate() {
+            requestAnimationFrame(animate);
+
+            const now = performance.now();
+            const rawDt = Math.min(0.05, (now - lastFrameTime) * 0.001);
+            lastFrameTime = now;
+
+            fpsFrames++;
+            if (fpsFrames >= 20) {
+                currentFps = Math.round((fpsFrames * 1000) / Math.max(1, now - (lastFrameTime - rawDt * 1000 * fpsFrames)));
+                document.getElementById('hud-fps').textContent = Math.min(144, Math.max(24, currentFps));
+                fpsFrames = 0;
+            }
+
+            if (isPaused) {
+                controls.update();
+                renderer.render(scene, camera);
+                return;
+            }
+
+            const dt = rawDt * animationSpeed;
+            const timeSec = now * 0.001;
+            phaseElapsed += dt;
+
+            const posAttr = droneGeometry.attributes.position;
+            const trailAttr = trailGeometry.attributes.position;
+            const trailColAttr = trailGeometry.attributes.color;
+            const dColAttr = droneGeometry.attributes.color;
+
+            let airborneCount = 0;
+            let allLanded = true;
+            let allTakenOff = true;
+
+            for (let i = 0; i < droneCount; i++) {
+                const pad = groundPositions[i];
+                const cur = currentPositions[i];
+                const tgt = targetPositions[i] || pad;
+                const seed = hoverSeeds[i];
+
+                if (flightPhase === 'taking_off') {
+                    const effectiveTime = Math.max(0, phaseElapsed - takeoffDelays[i]);
+                    const climbDuration = 2.4;
+                    const p = Math.min(1, Math.max(0, effectiveTime / climbDuration));
+                    const ease = p < 0.5 ? 2 * p * p : 1 - Math.pow(-2 * p + 2, 2) / 2;
+                    takeoffProgress[i] = ease;
+
+                    if (p < 1) allTakenOff = false;
+                    if (p > 0.05) airborneCount++;
+
+                    if (p > 0) {
+                        const baseX = pad.x + (tgt.x - pad.x) * ease;
+                        const baseY = pad.y + (tgt.y - pad.y) * ease;
+                        const baseZ = pad.z + (tgt.z - pad.z) * ease;
+
+                        const envelope = Math.sin(Math.PI * ease);
+                        if (trajectoryStyle === 'spiral') {
+                            const swirlAngle = spiralAngles[i] + ease * Math.PI * 3.2;
+                            const swirlRadius = 4.2 * envelope;
+                            cur.x = baseX + Math.cos(swirlAngle) * swirlRadius;
+                            cur.z = baseZ + Math.sin(swirlAngle) * swirlRadius;
+                            cur.y = baseY + Math.sin(ease * Math.PI) * 2.5;
+                        } else {
+                            const liftBoost = Math.pow(envelope, 1.3) * 7.5;
+                            cur.x = baseX + Math.cos(spiralAngles[i]) * envelope * 1.4;
+                            cur.z = baseZ + Math.sin(spiralAngles[i]) * envelope * 1.4;
+                            cur.y = baseY + liftBoost;
+                        }
+                    } else {
+                        cur.copy(pad);
+                    }
+                } else if (flightPhase === 'landing') {
+                    const effectiveTime = Math.max(0, phaseElapsed - takeoffDelays[i]);
+                    const landDuration = 2.2;
+                    const lp = Math.min(1, Math.max(0, effectiveTime / landDuration));
+                    const remain = 1 - lp;
+                    takeoffProgress[i] = remain;
+
+                    if (lp < 1) allLanded = false;
+                    if (remain > 0.05) airborneCount++;
+
+                    const swirlAngle = spiralAngles[i] + lp * Math.PI * 2.5;
+                    const swirlR = 2.8 * Math.sin(Math.PI * lp);
+                    cur.x = pad.x + (tgt.x - pad.x) * remain + Math.cos(swirlAngle) * swirlR;
+                    cur.y = pad.y + (tgt.y - pad.y) * remain;
+                    cur.z = pad.z + (tgt.z - pad.z) * remain + Math.sin(swirlAngle) * swirlR;
+                } else if (flightPhase === 'formation') {
+                    takeoffProgress[i] = 1;
+                    airborneCount++;
+
+                    const lerpRate = Math.min(1, 0.045 * (0.6 + animationSpeed * 0.7));
+                    cur.x += (tgt.x - cur.x) * lerpRate;
+                    cur.y += (tgt.y - cur.y) * lerpRate;
+                    cur.z += (tgt.z - cur.z) * lerpRate;
+
+                    cur.x += Math.sin(timeSec * seed.fx + seed.phase) * 0.045;
+                    cur.y += Math.cos(timeSec * seed.fy + seed.phase) * 0.045;
+                    cur.z += Math.sin(timeSec * seed.fz + seed.phase) * 0.045;
+                } else {
+                    takeoffProgress[i] = 0;
+                    allLanded = true;
+                    cur.copy(pad);
+                }
+
+                posAttr.setXYZ(i, cur.x, cur.y, cur.z);
+
+                const isMovingAir = takeoffProgress[i] > 0.02 && (flightPhase === 'taking_off' || flightPhase === 'landing');
+                const trailOffset = isMovingAir ? -0.95 : -0.25;
+                trailAttr.setXYZ(i, cur.x, Math.max(pad.y, cur.y + trailOffset), cur.z);
+                trailColAttr.setXYZ(
+                    i,
+                    dColAttr.getX(i) * (isMovingAir ? 0.85 : 0.15),
+                    dColAttr.getY(i) * (isMovingAir ? 0.85 : 0.15),
+                    dColAttr.getZ(i) * (isMovingAir ? 0.85 : 0.15)
+                );
+            }
+
+            posAttr.needsUpdate = true;
+            trailAttr.needsUpdate = true;
+            trailColAttr.needsUpdate = true;
+
+            updateDroneColors(timeSec);
+
+            if (flightPhase === 'taking_off' && allTakenOff && phaseElapsed > maxTakeoffWindow) {
+                flightPhase = 'formation';
+                updatePhaseUI();
+            } else if (flightPhase === 'landing' && allLanded) {
+                flightPhase = 'grounded';
+                updatePhaseUI();
+            }
+
+            // 立体展示编队轻微自转（手绘/图片/文字平面图案保持正面朝向便于辨认）
+            if (flightPhase === 'formation' && ['tree', 'sphere', 'spiral', 'cube'].includes(currentPreset)) {
+                dronePoints.rotation.y += 0.0025 * animationSpeed;
+                trailPoints.rotation.y = dronePoints.rotation.y;
+            } else if (flightPhase !== 'formation') {
+                dronePoints.rotation.y *= 0.92;
+                trailPoints.rotation.y = dronePoints.rotation.y;
+            }
+
+            const pct = Math.round((airborneCount / Math.max(1, droneCount)) * 100);
+            document.getElementById('hud-airborne').textContent = `${pct}%`;
+
+            controls.update();
+            renderer.render(scene, camera);
+        }
+
+        // ==========================================
+        // 10. 交互控制：暂停、数量、速度、视角、面板折叠
+        // ==========================================
+        function togglePause() {
+            isPaused = !isPaused;
+            document.getElementById('play-pause-btn').innerHTML = isPaused
+                ? '<i class="fa-solid fa-play"></i>'
+                : '<i class="fa-solid fa-pause"></i>';
+            showToast(isPaused ? '已暂停模拟' : '已恢复模拟');
+        }
+
+        function changeDroneCount(val) {
+            const n = parseInt(val, 10);
+            document.getElementById('slider-count-label').textContent = n;
+            const keepAirborne = flightPhase === 'formation';
+            rebuildSwarm(n, keepAirborne ? 'formation' : 'taking_off', 'staggered');
+            if (keepAirborne) {
+                for (let i = 0; i < droneCount; i++) {
+                    currentPositions[i].copy(targetPositions[i]);
+                    takeoffProgress[i] = 1;
+                }
+                droneGeometry.attributes.position.needsUpdate = true;
+            }
+            updateDrawUIState();
+        }
+
+        function changeSpeed(val) {
+            animationSpeed = parseFloat(val);
+            document.getElementById('slider-speed-label').textContent = `${animationSpeed.toFixed(1)}x`;
+        }
+
+        function setCameraPreset(preset) {
+            let destPos;
+            if (preset === 'front') destPos = new THREE.Vector3(0, 12, 64);
+            else if (preset === 'top') destPos = new THREE.Vector3(0, 76, 0.5);
+            else destPos = new THREE.Vector3(44, 32, 46);
+
+            const startPos = camera.position.clone();
+            const startTime = performance.now();
+            const dur = 750;
+
+            function stepCam() {
+                const t = Math.min(1, (performance.now() - startTime) / dur);
+                const ease = 0.5 - Math.cos(Math.PI * t) / 2;
+                camera.position.lerpVectors(startPos, destPos, ease);
+                controls.target.set(0, 10, 0);
+                if (t < 1) requestAnimationFrame(stepCam);
+            }
+            stepCam();
+        }
+
+        function toggleLeftPanel() {
+            isLeftCollapsed = !isLeftCollapsed;
+            const sidebar = document.getElementById('left-sidebar');
+            const expandBtn = document.getElementById('expand-left-btn');
+            if (isLeftCollapsed) {
+                sidebar.classList.add('hidden');
+                expandBtn.classList.remove('hidden');
+            } else {
+                sidebar.classList.remove('hidden');
+                expandBtn.classList.add('hidden');
+            }
+        }
+
+        function toggleBottomPanel() {
+            isBottomCollapsed = !isBottomCollapsed;
+            const bar = document.getElementById('bottom-bar');
+            const expandBtn = document.getElementById('expand-bottom-btn');
+            if (isBottomCollapsed) {
+                bar.classList.add('hidden');
+                expandBtn.classList.remove('hidden');
+            } else {
+                bar.classList.remove('hidden');
+                expandBtn.classList.add('hidden');
+            }
+        }
+
+        function toggleImmersiveMode() {
+            isImmersiveMode = !isImmersiveMode;
+            const topHud = document.getElementById('top-hud');
+            const leftDock = document.getElementById('left-dock');
+            const bottomDock = document.getElementById('bottom-dock');
+            const restoreBtn = document.getElementById('restore-hud-btn');
+
+            if (isImmersiveMode) {
+                topHud.classList.add('opacity-0', 'pointer-events-none');
+                leftDock.classList.add('opacity-0', 'pointer-events-none');
+                bottomDock.classList.add('opacity-0', 'pointer-events-none');
+                restoreBtn.classList.remove('hidden');
+            } else {
+                topHud.classList.remove('opacity-0', 'pointer-events-none');
+                leftDock.classList.remove('opacity-0', 'pointer-events-none');
+                bottomDock.classList.remove('opacity-0', 'pointer-events-none');
+                restoreBtn.classList.add('hidden');
+            }
+        }
+
+        function onResize() {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+        }
+
+        // ==========================================
+        // 11. 启动入口
+        // ==========================================
+        window.onload = function () {
+            initScene();
+            animate();
+        };
+    </script>
+</body>
+</html>
